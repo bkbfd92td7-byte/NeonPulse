@@ -1,0 +1,837 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <title>NEON PULSE</title>
+  <style>
+    :root{
+      --bg0:#060712; --txt:#e8ecff; --muted:#9aa6d9;
+      --c1:#7cf7ff; --c2:#b06bff; --good:#57ff8a; --bad:#ff4d6d; --warn:#ffd166;
+    }
+    html,body{
+      height:100%; margin:0;
+      background:radial-gradient(1200px 800px at 50% 10%, #101a45 0%, var(--bg0) 55%, #03040b 100%);
+      color:var(--txt);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial;
+      overflow:hidden;
+    }
+    canvas{display:block; width:100vw; height:100vh; touch-action:none;}
+
+    /* UI wrapper stays non-interactive by default; we selectively re-enable */
+    .ui{
+      position:fixed; inset:0;
+      pointer-events:none;
+      padding:
+        max(10px, env(safe-area-inset-top))
+        max(10px, env(safe-area-inset-right))
+        max(10px, env(safe-area-inset-bottom))
+        max(10px, env(safe-area-inset-left));
+      display:flex; flex-direction:column; justify-content:space-between; gap:10px;
+    }
+    .top{
+      display:flex; align-items:flex-start; justify-content:space-between; gap:10px;
+    }
+    .pill{
+      pointer-events:auto;
+      background: rgba(10, 14, 34, .55);
+      border: 1px solid rgba(124,247,255,.18);
+      box-shadow: 0 10px 28px rgba(0,0,0,.35), inset 0 0 24px rgba(124,247,255,.08);
+      backdrop-filter: blur(10px);
+      border-radius: 14px;
+      padding: 10px 12px;
+      min-width: 150px;
+    }
+    .pill b{display:block; font-size:12px; letter-spacing:.12em; text-transform:uppercase; color:var(--muted); margin-bottom:4px;}
+    .pill .val{font-size:18px; font-weight:800;}
+    .pill .sub{font-size:12px; color:var(--muted); margin-top:2px; line-height:1.25;}
+    .row{display:flex; gap:10px; justify-content:center; flex-wrap:wrap;}
+
+    /* Overlay MUST be interactive for buttons/scroll */
+    .centerOverlay{
+      position:fixed; inset:0;
+      display:flex; align-items:center; justify-content:center;
+      pointer-events:auto;
+      padding:
+        max(10px, env(safe-area-inset-top))
+        max(10px, env(safe-area-inset-right))
+        max(10px, env(safe-area-inset-bottom))
+        max(10px, env(safe-area-inset-left));
+    }
+
+    /* Card fits screen and scrolls internally */
+    .card{
+      width:min(720px, 96vw);
+      max-height: calc(100vh - 20px);
+      overflow:auto;
+      -webkit-overflow-scrolling: touch;
+      touch-action: pan-y;
+
+      background: rgba(10, 14, 34, .70);
+      border:1px solid rgba(176,107,255,.26);
+      box-shadow: 0 18px 60px rgba(0,0,0,.55), inset 0 0 36px rgba(176,107,255,.10);
+      border-radius: 18px;
+      padding: 14px 14px 12px;
+      text-align:center;
+      backdrop-filter: blur(12px);
+    }
+
+    .title{font-size:22px; font-weight:900; letter-spacing:.02em; margin:2px 0 8px;}
+    .hint{font-size:13px; color:var(--muted); line-height:1.35; margin:0 0 10px;}
+
+    button{
+      pointer-events:auto;
+      border:0; border-radius: 14px;
+      padding: 12px 14px;
+      font-weight:900;
+      color:#081022;
+      background: linear-gradient(135deg, rgba(124,247,255,1), rgba(176,107,255,1));
+      box-shadow: 0 14px 30px rgba(176,107,255,.22), 0 10px 24px rgba(124,247,255,.12);
+      min-width: 170px;
+    }
+    button:active{transform: translateY(1px) scale(.99);}
+    .ghost{
+      background: rgba(255,255,255,.06);
+      border:1px solid rgba(124,247,255,.22);
+      color:var(--txt);
+      box-shadow: inset 0 0 18px rgba(124,247,255,.08);
+    }
+
+    .upgrid{
+      display:grid;
+      grid-template-columns: 1fr 1fr;
+      gap:10px;
+      margin-top:10px;
+      text-align:left;
+    }
+    @media (max-width:560px){ .upgrid{grid-template-columns: 1fr;} }
+
+    .upgrade{
+      pointer-events:auto;
+      background: rgba(255,255,255,.05);
+      border:1px solid rgba(154,166,217,.22);
+      border-radius: 14px;
+      padding: 12px 12px;
+      box-shadow: inset 0 0 18px rgba(124,247,255,.06);
+    }
+    .upgrade .name{font-weight:900; font-size:14px; letter-spacing:.02em; display:flex; justify-content:space-between; gap:10px; align-items:center;}
+    .upgrade .desc{font-size:12px; color:var(--muted); margin-top:4px; line-height:1.25;}
+    .upgrade .buyrow{display:flex; justify-content:space-between; align-items:center; gap:10px; margin-top:10px; flex-wrap:wrap;}
+    .tag{font-size:11px; padding:3px 8px; border-radius:999px; border:1px solid rgba(124,247,255,.22); color:var(--txt); background: rgba(10,14,34,.35);}
+    .tag.bad{border-color: rgba(255,77,109,.35);}
+    .tag.good{border-color: rgba(87,255,138,.35);}
+    .small{font-size:12px; color:var(--muted);}
+    .footer{font-size:12px; color:var(--muted); margin-top:10px;}
+    .mono{font-variant-numeric: tabular-nums;}
+
+    /* small bottom controls during run */
+    .bottomRow{
+      display:flex; justify-content:center; gap:10px; flex-wrap:wrap;
+      pointer-events:none;
+    }
+    .miniBtn{
+      pointer-events:auto;
+      background: rgba(10, 14, 34, .55);
+      border: 1px solid rgba(124,247,255,.18);
+      color:var(--txt);
+      border-radius: 999px;
+      padding: 10px 12px;
+      font-weight:800;
+      box-shadow: 0 10px 28px rgba(0,0,0,.35), inset 0 0 24px rgba(124,247,255,.08);
+      backdrop-filter: blur(10px);
+      min-width: 140px;
+    }
+    .miniBtn:active{transform: translateY(1px) scale(.99);}
+  </style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div class="ui">
+  <div class="top">
+    <div class="pill">
+      <b>HP</b>
+      <div class="val mono" id="hpVal">—</div>
+      <div class="sub mono" id="hpSub">—</div>
+    </div>
+
+    <div class="pill" style="text-align:right; min-width:170px;">
+      <b>Coins</b>
+      <div class="val mono" id="coinVal">0</div>
+      <div class="sub mono" id="scoreSub">Best: 0 · Run: 0</div>
+    </div>
+  </div>
+
+  <div class="bottomRow">
+    <button class="miniBtn" id="shopBtn" style="display:none;">Shop</button>
+    <button class="miniBtn" id="restartBtn" style="display:none;">Restart</button>
+  </div>
+</div>
+
+<div class="centerOverlay" id="overlay">
+  <div class="card" id="menuCard">
+    <div class="title" id="menuTitle">NEON PULSE</div>
+    <p class="hint" id="menuHint">
+      Tippe irgendwo: Du erzeugst einen <b>Pulse</b> (Flächenschaden).<br>
+      <span style="color:var(--bad); font-weight:900;">Jeder Tap schadet dir auch</span> — Timing ist alles.<br>
+      Zerstöre die <b>Formen</b>, sammle Coins, kaufe Upgrades, überlebe länger.
+    </p>
+    <div class="row">
+      <button id="startBtn">Run starten</button>
+      <button class="ghost" id="resetBtn">Reset Save</button>
+    </div>
+
+    <div class="upgrid" id="upgrades"></div>
+
+    <div class="footer">
+      Formen fliegen von außen rein. Jede überlebende Form erzeugt <b>Druck-Schaden</b> (damit du nicht einfach wartest).
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  // Canvas
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d', { alpha: true });
+  let W=0,H=0,DPR=Math.max(1, Math.min(2.5, window.devicePixelRatio||1));
+  function resize(){
+    W = Math.floor(window.innerWidth);
+    H = Math.floor(window.innerHeight);
+    canvas.width = Math.floor(W*DPR);
+    canvas.height = Math.floor(H*DPR);
+    ctx.setTransform(DPR,0,0,DPR,0,0);
+  }
+  window.addEventListener('resize', resize, {passive:true});
+  resize();
+
+  // UI
+  const overlay = document.getElementById('overlay');
+  const startBtn = document.getElementById('startBtn');
+  const resetBtn = document.getElementById('resetBtn');
+  const shopBtn = document.getElementById('shopBtn');
+  const restartBtn = document.getElementById('restartBtn');
+
+  const menuTitle = document.getElementById('menuTitle');
+  const menuHint  = document.getElementById('menuHint');
+  const upgradesEl = document.getElementById('upgrades');
+
+  const hpVal = document.getElementById('hpVal');
+  const hpSub = document.getElementById('hpSub');
+  const coinVal = document.getElementById('coinVal');
+  const scoreSub = document.getElementById('scoreSub');
+
+  // Storage
+  const KEY='neon_pulse_save_v2';
+  function loadSave(){
+    try{
+      const s = JSON.parse(localStorage.getItem(KEY)||'{}');
+      return {
+        coins: Number.isFinite(s.coins) ? s.coins : 0,
+        best: Number.isFinite(s.best) ? s.best : 0,
+        ups: s.ups && typeof s.ups==='object' ? s.ups : {}
+      };
+    }catch{ return {coins:0,best:0,ups:{}}; }
+  }
+  let save = loadSave();
+  function saveNow(){ localStorage.setItem(KEY, JSON.stringify(save)); }
+
+  // Helpers
+  const TAU=Math.PI*2;
+  const rand=(a,b)=>a+Math.random()*(b-a);
+  const clamp=(x,a,b)=>Math.max(a, Math.min(b,x));
+
+  // Game variables (reset via upgrades)
+  let maxHP=100, hp=100;
+  let regen=0.55;
+  let tapSelfDmg=6.0;
+  let tapDmg=14.0;
+  let pulseRadius=260;
+  let falloff=0.55;
+  let coinMult=1.0;
+  let slowOnPulse=0.0;
+  let critChance=0.04;
+  let critMult=2.2;
+
+  // Run state
+  let running=false;
+  let timeAlive=0;
+  let runCoins=0;
+  let runScore=0;
+
+  // Difficulty
+  let spawnRate=1.1;    // shapes/sec
+  let shapePower=1.0;   // pressure scaling
+  let maxShapes=28;
+  let spawnAcc=0;
+
+  // FX
+  let t=0, last=performance.now();
+  let shake=0, flash=0, vignettePulse=0;
+
+  // Entities
+  const shapes=[];
+  const particles=[];
+  const pulses=[];
+
+  // Upgrade defs
+  const UPGRADE_DEFS = [
+    { id:'dmg', name:'Schaden', desc:'Mehr Pulse-Schaden pro Tap.', baseCost:45, costScale:1.45,
+      apply(l){ tapDmg = 14 + l*4.6; }, tag:'Kills schneller' },
+    { id:'self', name:'Selbstschaden ↓', desc:'Jeder Tap kostet weniger HP.', baseCost:70, costScale:1.55,
+      apply(l){ tapSelfDmg = Math.max(1.6, 6.0 - l*0.65); }, tag:'Mehr Taps möglich' },
+    { id:'hp', name:'Max HP', desc:'Mehr Lebenspunkte (größere Healthbar).', baseCost:60, costScale:1.5,
+      apply(l){ maxHP = 100 + l*18; }, tag:'Mehr Puffer' },
+    { id:'regen', name:'Regeneration', desc:'Heilt HP pro Sekunde.', baseCost:85, costScale:1.6,
+      apply(l){ regen = 0.55 + l*0.22; }, tag:'Stabiler' },
+    { id:'radius', name:'Pulse-Radius', desc:'Größerer Radius + weniger Falloff.', baseCost:75, costScale:1.55,
+      apply(l){ pulseRadius = 260 + l*38; falloff = clamp(0.55 - l*0.03, 0.22, 0.55); }, tag:'Trifft besser' },
+    { id:'coins', name:'Coin-Multiplikator', desc:'Mehr Coins pro Kill.', baseCost:95, costScale:1.65,
+      apply(l){ coinMult = 1.0 + l*0.12; }, tag:'Mehr Progress' },
+    { id:'slow', name:'Pulse-Slow', desc:'Pulse verlangsamt Formen kurz.', baseCost:120, costScale:1.7,
+      apply(l){ slowOnPulse = clamp(l*0.06, 0, 0.45); }, tag:'Mehr Kontrolle' },
+    { id:'crit', name:'Crit', desc:'Chance auf kritischen Pulse (mehr Schaden).', baseCost:110, costScale:1.7,
+      apply(l){ critChance = clamp(0.04 + l*0.012, 0.04, 0.22); critMult = 2.2 + l*0.18; }, tag:'Burst' },
+  ];
+  function getLevel(id){ return Number.isFinite(save.ups[id]) ? save.ups[id] : 0; }
+  function setLevel(id,l){ save.ups[id]=l; }
+  function upgradeCost(def){
+    const lvl=getLevel(def.id);
+    return Math.floor(def.baseCost * Math.pow(def.costScale, lvl));
+  }
+
+  function applyUpgrades(){
+    maxHP=100; regen=0.55; tapSelfDmg=6.0; tapDmg=14.0; pulseRadius=260; falloff=0.55;
+    coinMult=1.0; slowOnPulse=0.0; critChance=0.04; critMult=2.2;
+    for(const def of UPGRADE_DEFS) def.apply(getLevel(def.id));
+    hp = clamp(hp, 0, maxHP);
+  }
+
+  function renderUpgrades(){
+    upgradesEl.innerHTML='';
+    for(const def of UPGRADE_DEFS){
+      const lvl=getLevel(def.id);
+      const cost=upgradeCost(def);
+      const affordable = save.coins >= cost;
+
+      const el=document.createElement('div');
+      el.className='upgrade';
+      el.innerHTML=`
+        <div class="name">
+          <span>${def.name}</span>
+          <span class="tag ${affordable?'good':'bad'}">Lv ${lvl}</span>
+        </div>
+        <div class="desc">${def.desc}</div>
+        <div class="buyrow">
+          <span class="small mono">Kosten: <b>${cost}</b> · Coins: <b>${save.coins}</b></span>
+          <button class="${affordable?'':'ghost'}" style="min-width:110px; padding:10px 12px;">Kaufen</button>
+        </div>
+        <div class="small" style="margin-top:6px;"><span class="tag">${def.tag}</span></div>
+      `;
+      const btn=el.querySelector('button');
+      btn.addEventListener('click', (e)=>{
+        e.preventDefault(); e.stopPropagation();
+        if(!affordable) return;
+        save.coins -= cost;
+        setLevel(def.id, lvl+1);
+        saveNow();
+        applyUpgrades();
+        renderUpgrades();
+        updateHUD();
+        flash = Math.min(1, flash + 0.25);
+        shake = Math.min(12, shake + 5);
+      }, {passive:false});
+      upgradesEl.appendChild(el);
+    }
+  }
+
+  function updateHUD(){
+    hpVal.textContent = `${Math.ceil(hp)} / ${maxHP}`;
+    hpSub.textContent = `Regen: ${regen.toFixed(2)}/s · Tap: -${tapSelfDmg.toFixed(1)} HP`;
+    coinVal.textContent = String(save.coins);
+    scoreSub.textContent = `Best: ${save.best} · Run: ${runScore}`;
+  }
+
+  // Shapes (geometric enemies)
+  function shapeHPByTier(tier){
+    const base = 18 + tier*4.2;
+    return base * (0.85 + Math.random()*0.35);
+  }
+
+  function spawnShape(){
+    if(shapes.length >= maxShapes) return;
+
+    // Spawn from outside edges -> fly into screen
+    const side = Math.floor(Math.random()*4);
+    let x,y;
+    if(side===0){ x=rand(-60, W+60); y=-70; }
+    else if(side===1){ x=W+70; y=rand(-60, H+60); }
+    else if(side===2){ x=rand(-60, W+60); y=H+70; }
+    else { x=-70; y=rand(-60, H+60); }
+
+    const tx = rand(W*0.2, W*0.8);
+    const ty = rand(H*0.2, H*0.8);
+    const ang = Math.atan2(ty-y, tx-x) + rand(-0.35, 0.35);
+
+    const tier = Math.floor(timeAlive/10);
+    const kindRoll=Math.random();
+    const kind = kindRoll < 0.45 ? 'circle' : (kindRoll < 0.78 ? 'tri' : 'square');
+
+    const speed = (90 + rand(0, 90)) * (1 + timeAlive*0.02) * (0.9 + Math.random()*0.25);
+    const vx = Math.cos(ang)*speed;
+    const vy = Math.sin(ang)*speed;
+
+    const sizeBase = kind==='circle' ? 14 : (kind==='tri' ? 16 : 18);
+    const r = sizeBase * (1 + tier*0.06) * (0.9 + Math.random()*0.35);
+
+    const hpMax = shapeHPByTier(tier);
+    const hue = (200 + tier*10 + rand(-18, 18)) % 360;
+    const col = `hsla(${hue}, 95%, 65%, 1)`;
+
+    shapes.push({
+      x,y,vx,vy, kind,
+      r,
+      hp: hpMax,
+      hpMax,
+      hue, col,
+      rot: rand(0, TAU),
+      rotSpd: rand(-2.4, 2.4),
+      dmgPerSec: (1.0 + tier*0.25) * (kind==='tri' ? 1.15 : 1.0),
+      coinValue: Math.floor((7 + tier*2.3) * (kind==='square' ? 1.35 : 1.0))
+    });
+  }
+
+  function killShape(s, crit){
+    const n = 18 + Math.floor(s.r*0.45);
+    for(let i=0;i<n;i++){
+      const a=rand(0,TAU), sp=rand(40, 280)*(crit?1.15:1.0);
+      particles.push({
+        x:s.x, y:s.y, vx:Math.cos(a)*sp, vy:Math.sin(a)*sp,
+        life:rand(0.35,0.85), t:0, r:rand(1.0,3.0),
+        hue:s.hue + rand(-25,25), bright:crit?0.95:0.8
+      });
+    }
+
+    const gained = Math.max(1, Math.floor(s.coinValue * coinMult));
+    runCoins += gained;
+    save.coins += gained;
+    runScore += gained;
+    save.best = Math.max(save.best, runScore);
+    saveNow();
+
+    shake = Math.min(14, shake + (crit?9:6));
+    flash = Math.min(1.0, flash + (crit?0.35:0.22));
+    vignettePulse = Math.min(1.0, vignettePulse + 0.4);
+  }
+
+  // Pulse input (tap damages shapes + self)
+  function doPulse(px,py){
+    if(!running) return;
+
+    hp -= tapSelfDmg;
+    shake = Math.min(18, shake + 5);
+    flash = Math.min(1.0, flash + 0.16);
+
+    const crit = Math.random() < critChance;
+    const dmg = tapDmg * (crit ? critMult : 1.0);
+
+    pulses.push({x:px,y:py,r:0,maxR:pulseRadius,t:0,life:0.38,crit});
+
+    if(slowOnPulse > 0){
+      const f = 1 - slowOnPulse;
+      for(const s of shapes){ s.vx *= f; s.vy *= f; }
+    }
+
+    for(let i=shapes.length-1;i>=0;i--){
+      const s=shapes[i];
+      const dist = Math.hypot(s.x-px, s.y-py);
+      const norm = clamp(dist / pulseRadius, 0, 1);
+      const scale = 1 - norm * (1 - falloff);
+      const dealt = dmg * scale;
+
+      s.hp -= dealt;
+
+      if(dealt > 0.5){
+        particles.push({
+          x:s.x+rand(-3,3), y:s.y+rand(-3,3),
+          vx:rand(-60,60), vy:rand(-60,60),
+          life:rand(0.15,0.35), t:0, r:rand(1.0,2.2),
+          hue:s.hue+rand(-15,15), bright:crit?0.95:0.75
+        });
+      }
+
+      if(s.hp <= 0){
+        killShape(s, crit);
+        shapes.splice(i,1);
+      }
+    }
+
+    if(hp <= 0){ hp = 0; gameOver(); }
+    updateHUD();
+  }
+
+  function pointerToXY(e){
+    const rect=canvas.getBoundingClientRect();
+    const cx = e.clientX ?? (e.touches && e.touches[0]?.clientX) ?? (e.changedTouches && e.changedTouches[0]?.clientX) ?? 0;
+    const cy = e.clientY ?? (e.touches && e.touches[0]?.clientY) ?? (e.changedTouches && e.changedTouches[0]?.clientY) ?? 0;
+    return {x: cx-rect.left, y: cy-rect.top};
+  }
+
+  canvas.addEventListener('pointerdown', (e)=>{ e.preventDefault(); const p=pointerToXY(e); doPulse(p.x,p.y); }, {passive:false});
+  canvas.addEventListener('touchstart', (e)=>{ e.preventDefault(); const p=pointerToXY(e); doPulse(p.x,p.y); }, {passive:false});
+
+  // Drawing helpers
+  function roundRect(x,y,w,h,r){
+    const rr = Math.min(r, w/2, h/2);
+    ctx.beginPath();
+    ctx.moveTo(x+rr, y);
+    ctx.arcTo(x+w, y, x+w, y+h, rr);
+    ctx.arcTo(x+w, y+h, x, y+h, rr);
+    ctx.arcTo(x, y+h, x, y, rr);
+    ctx.arcTo(x, y, x+w, y, rr);
+    ctx.closePath();
+  }
+
+  function drawBackground(){
+    ctx.save();
+
+    const g = ctx.createRadialGradient(W*0.5,H*0.55, 10, W*0.5,H*0.55, Math.max(W,H)*0.7);
+    g.addColorStop(0, 'rgba(0,0,0,0)');
+    g.addColorStop(1, 'rgba(0,0,0,0.55)');
+    ctx.fillStyle=g;
+    ctx.fillRect(0,0,W,H);
+
+    ctx.globalAlpha=0.08;
+    ctx.strokeStyle='rgba(124,247,255,1)';
+    ctx.lineWidth=1;
+    const step=56;
+    for(let x=(t*12)%step; x<W; x+=step){ ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,H); ctx.stroke(); }
+    for(let y=(t*10)%step; y<H; y+=step){ ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke(); }
+
+    ctx.globalAlpha=0.22;
+    for(let i=0;i<22;i++){
+      const sx=(Math.sin(t*0.9+i*12.3)*0.5+0.5)*W;
+      const sy=(Math.cos(t*0.7+i*6.7)*0.5+0.5)*H;
+      ctx.fillStyle=`rgba(176,107,255,${0.12+(i%5)*0.02})`;
+      ctx.fillRect(sx,sy,2,2);
+    }
+
+    ctx.restore();
+  }
+
+  function drawShape(s){
+    ctx.save();
+    ctx.translate(s.x,s.y);
+    ctx.rotate(s.rot);
+
+    ctx.shadowColor = s.col;
+    ctx.shadowBlur = 18;
+    ctx.fillStyle = s.col;
+    ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+    ctx.lineWidth=1.5;
+
+    if(s.kind==='circle'){
+      ctx.beginPath(); ctx.arc(0,0,s.r,0,TAU); ctx.fill();
+      ctx.globalAlpha=0.55; ctx.stroke();
+    }else if(s.kind==='tri'){
+      const r=s.r*1.15;
+      ctx.beginPath();
+      ctx.moveTo(0,-r);
+      ctx.lineTo(r*0.86, r*0.6);
+      ctx.lineTo(-r*0.86, r*0.6);
+      ctx.closePath();
+      ctx.fill(); ctx.globalAlpha=0.55; ctx.stroke();
+    }else{
+      const r=s.r*1.05;
+      ctx.beginPath(); ctx.rect(-r,-r,r*2,r*2); ctx.fill();
+      ctx.globalAlpha=0.55; ctx.stroke();
+    }
+
+    // HP ring
+    const p=clamp(s.hp/s.hpMax,0,1);
+    ctx.shadowBlur=0;
+    ctx.globalAlpha=0.85;
+    ctx.strokeStyle='rgba(124,247,255,0.30)';
+    ctx.lineWidth=2;
+    ctx.beginPath();
+    ctx.arc(0,0,s.r+6,-Math.PI/2, -Math.PI/2 + TAU*p);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function drawPulse(p){
+    ctx.save();
+    ctx.globalCompositeOperation='lighter';
+    const a=1-(p.t/p.life);
+    const r=p.r;
+    const base = p.crit ? 'rgba(255,209,102,' : 'rgba(124,247,255,';
+
+    ctx.strokeStyle = `${base}${0.65*a})`;
+    ctx.lineWidth=4;
+    ctx.shadowColor = p.crit ? 'rgba(255,209,102,1)' : 'rgba(124,247,255,1)';
+    ctx.shadowBlur=24;
+    ctx.beginPath(); ctx.arc(p.x,p.y,r,0,TAU); ctx.stroke();
+
+    const g=ctx.createRadialGradient(p.x,p.y,0,p.x,p.y,r);
+    g.addColorStop(0, p.crit ? `rgba(255,209,102,${0.22*a})` : `rgba(176,107,255,${0.18*a})`);
+    g.addColorStop(1,'rgba(0,0,0,0)');
+    ctx.fillStyle=g;
+    ctx.beginPath(); ctx.arc(p.x,p.y,r,0,TAU); ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawParticles(){
+    ctx.save();
+    ctx.globalCompositeOperation='lighter';
+    for(const pt of particles){
+      const a=1-(pt.t/pt.life);
+      const col=`hsla(${pt.hue},95%,${60+pt.bright*25}%,${0.9*a})`;
+      ctx.fillStyle=col;
+      ctx.shadowColor=col;
+      ctx.shadowBlur=14;
+      ctx.beginPath(); ctx.arc(pt.x,pt.y,pt.r,0,TAU); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawHPBar(){
+    const pad=14;
+    const w=Math.min(520, W - pad*2);
+    const h=14;
+    const x=(W-w)/2;
+    const y=H - pad - h - 8;
+    const p=clamp(hp/maxHP,0,1);
+
+    ctx.save();
+    ctx.globalAlpha=0.95;
+
+    ctx.fillStyle='rgba(255,255,255,0.08)';
+    ctx.strokeStyle='rgba(124,247,255,0.18)';
+    ctx.lineWidth=1;
+    roundRect(x,y,w,h,999); ctx.fill(); ctx.stroke();
+
+    const col = p>0.45 ? 'rgba(87,255,138,' : (p>0.2 ? 'rgba(255,209,102,' : 'rgba(255,77,109,');
+    const g=ctx.createLinearGradient(x,y,x+w,y);
+    g.addColorStop(0, `${col}0.95)`);
+    g.addColorStop(1, `rgba(176,107,255,0.85)`);
+    ctx.fillStyle=g;
+    ctx.shadowColor = p>0.2 ? 'rgba(124,247,255,1)' : 'rgba(255,77,109,1)';
+    ctx.shadowBlur=18;
+    roundRect(x,y,Math.max(6,w*p),h,999); ctx.fill();
+
+    if(p<0.25){
+      const pulse=0.5+0.5*Math.sin(t*8);
+      ctx.globalAlpha=0.25*pulse;
+      ctx.fillStyle='rgba(255,77,109,1)';
+      roundRect(x,y,w,h,999); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawPostFX(){
+    ctx.save();
+    if(flash>0){
+      ctx.globalCompositeOperation='lighter';
+      ctx.globalAlpha=flash*0.75;
+      ctx.fillStyle='rgba(124,247,255,1)';
+      ctx.fillRect(0,0,W,H);
+    }
+    if(vignettePulse>0){
+      const a=vignettePulse*0.22;
+      const g=ctx.createRadialGradient(W*0.5,H*0.55,40,W*0.5,H*0.55,Math.max(W,H)*0.7);
+      g.addColorStop(0,'rgba(0,0,0,0)');
+      g.addColorStop(1,`rgba(176,107,255,${a})`);
+      ctx.globalCompositeOperation='lighter';
+      ctx.globalAlpha=1;
+      ctx.fillStyle=g;
+      ctx.fillRect(0,0,W,H);
+    }
+    ctx.restore();
+  }
+
+  // Game flow
+  function openShop(){
+    overlay.style.display='flex';
+    menuTitle.textContent='SHOP';
+    menuHint.innerHTML =
+      `Coins: <b class="mono">${save.coins}</b> · Best: <b class="mono">${save.best}</b><br>
+       Upgrades sind permanent. Starte danach einen neuen Run.`;
+    startBtn.textContent='Run starten';
+    renderUpgrades();
+    updateHUD();
+  }
+
+  function startRun(){
+    applyUpgrades();
+    shapes.length=0; particles.length=0; pulses.length=0;
+    hp=maxHP;
+    timeAlive=0;
+    runCoins=0;
+    runScore=0;
+
+    spawnRate=1.1;
+    shapePower=1.0;
+    maxShapes=28;
+    spawnAcc=0;
+
+    shake=0; flash=0; vignettePulse=0;
+
+    running=true;
+    overlay.style.display='none';
+    shopBtn.style.display='inline-block';
+    restartBtn.style.display='inline-block';
+    updateHUD();
+  }
+
+  function gameOver(){
+    running=false;
+    shopBtn.style.display='none';
+    restartBtn.style.display='none';
+
+    overlay.style.display='flex';
+    menuTitle.textContent='GAME OVER';
+    menuHint.innerHTML =
+      `Run: <b class="mono">${runScore}</b> Coins · Best: <b class="mono">${save.best}</b><br>
+       Du hast in diesem Run <b class="mono">${runCoins}</b> Coins verdient.`;
+    startBtn.textContent='Nochmal starten';
+    renderUpgrades();
+    updateHUD();
+  }
+
+  // Buttons
+  startBtn.addEventListener('click', (e)=>{ e.preventDefault(); startRun(); }, {passive:false});
+  resetBtn.addEventListener('click', (e)=>{
+    e.preventDefault();
+    localStorage.removeItem(KEY);
+    save = loadSave();
+    applyUpgrades();
+    menuTitle.textContent='NEON PULSE';
+    menuHint.innerHTML =
+      `Tippe irgendwo: Du erzeugst einen <b>Pulse</b> (Flächenschaden).<br>
+       <span style="color:var(--bad); font-weight:900;">Jeder Tap schadet dir auch</span> — Timing ist alles.<br>
+       Zerstöre die <b>Formen</b>, sammle Coins, kaufe Upgrades, überlebe länger.`;
+    startBtn.textContent='Run starten';
+    renderUpgrades();
+    updateHUD();
+  }, {passive:false});
+
+  shopBtn.addEventListener('click', (e)=>{ e.preventDefault(); openShop(); }, {passive:false});
+  restartBtn.addEventListener('click', (e)=>{ e.preventDefault(); startRun(); }, {passive:false});
+
+  // Main loop
+  function step(now){
+    const dt = Math.min(0.033, (now-last)/1000);
+    last=now;
+    t += dt;
+
+    shake = Math.max(0, shake - dt*28);
+    flash = Math.max(0, flash - dt*1.8);
+    vignettePulse = Math.max(0, vignettePulse - dt*1.4);
+
+    const sx = shake ? (rand(-1,1)*shake) : 0;
+    const sy = shake ? (rand(-1,1)*shake) : 0;
+
+    ctx.save();
+    ctx.clearRect(0,0,W,H);
+    ctx.translate(sx,sy);
+
+    drawBackground();
+
+    if(running){
+      timeAlive += dt;
+
+      // Scaling: more shapes + more pressure over time
+      const tier = timeAlive / 10;
+      spawnRate = 1.05 + tier*0.10;
+      shapePower = 1.0 + tier*0.18;
+      maxShapes = Math.floor(clamp(26 + tier*1.6, 26, 70));
+
+      spawnAcc += dt * spawnRate;
+      while(spawnAcc >= 1){
+        spawnAcc -= 1;
+        spawnShape();
+      }
+
+      // Pressure damage: surviving shapes drain HP (forces action)
+      let pressure=0;
+      for(const s of shapes) pressure += s.dmgPerSec;
+      const pressureDmg = pressure * 0.018 * shapePower; // tune factor
+      hp -= pressureDmg * dt;
+
+      // Regen
+      hp = clamp(hp + regen*dt, 0, maxHP);
+
+      // Move + draw shapes: they fly across screen (no bouncing trap; they pass through & re-enter)
+      for(let i=shapes.length-1;i>=0;i--){
+        const s=shapes[i];
+        s.x += s.vx*dt;
+        s.y += s.vy*dt;
+        s.rot += s.rotSpd*dt;
+
+        drawShape(s);
+
+        // If far outside screen, respawn it from a random edge (keeps "flying through" feel)
+        const m = 120;
+        if(s.x < -m || s.x > W+m || s.y < -m || s.y > H+m){
+          shapes.splice(i,1);
+          spawnShape();
+        }
+      }
+
+      // Pulses
+      for(let i=pulses.length-1;i>=0;i--){
+        const p=pulses[i];
+        p.t += dt;
+        p.r = p.maxR * (p.t / p.life);
+        drawPulse(p);
+        if(p.t >= p.life) pulses.splice(i,1);
+      }
+
+      // Particles
+      for(let i=particles.length-1;i>=0;i--){
+        const pt=particles[i];
+        pt.t += dt;
+        pt.x += pt.vx*dt; pt.y += pt.vy*dt;
+        pt.vx *= (1 - dt*2.2); pt.vy *= (1 - dt*2.2);
+        if(pt.t >= pt.life) particles.splice(i,1);
+      }
+      drawParticles();
+
+      drawHPBar();
+
+      // HUD lines
+      hpVal.textContent = `${Math.ceil(hp)} / ${maxHP}`;
+      hpSub.textContent = `Regen: ${regen.toFixed(2)}/s · Tap: -${tapSelfDmg.toFixed(1)} HP · Druck: ${Math.min(999, Math.floor(pressure))}`;
+      scoreSub.textContent = `Best: ${save.best} · Run: ${runScore}`;
+
+      if(hp <= 0){ hp = 0; updateHUD(); drawPostFX(); ctx.restore(); gameOver(); requestAnimationFrame(step); return; }
+    } else {
+      // Idle pulses in menu
+      if(Math.random() < 0.01){
+        pulses.push({x: rand(W*0.2, W*0.8), y: rand(H*0.2, H*0.8), r:0, maxR: rand(120, 240), t:0, life: rand(0.35, 0.55), crit:false});
+      }
+      for(let i=pulses.length-1;i>=0;i--){
+        const p=pulses[i];
+        p.t += dt;
+        p.r = p.maxR * (p.t / p.life);
+        drawPulse(p);
+        if(p.t >= p.life) pulses.splice(i,1);
+      }
+    }
+
+    drawPostFX();
+    ctx.restore();
+    requestAnimationFrame(step);
+  }
+
+  // Init
+  applyUpgrades();
+  renderUpgrades();
+  updateHUD();
+  requestAnimationFrame(step);
+})();
+</script>
+</body>
+</html>
